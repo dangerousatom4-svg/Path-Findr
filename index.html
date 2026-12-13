@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>2D Tactical Tower-Defense &amp; Any-Angle AI Sandbox</title>
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-badge" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M4 4h6v6H4zM14 14h6v6h-6z" />
+            <path d="M7 7l10 10" stroke-dasharray="2.5 2" />
+          </svg>
+        </div>
+        <div>
+          <h1>Tactical TD &amp; Any-Angle AI Sandbox</h1>
+          <p class="subtitle">Theta* Line-of-Sight Dijkstra &middot; Anti-Killbox Outrange &amp; Coordinated Squad Push</p>
+        </div>
+      </div>
+
+      <div class="telemetry-bar" aria-live="polite">
+        <div class="stat-pill">
+          <span class="stat-label">Path Cost</span>
+          <span class="stat-value" id="stat-path-cost">—</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Path Dmg</span>
+          <span class="stat-value" id="stat-path-dmg">—</span>
+        </div>
+        <div class="stat-pill">
+          <span class="stat-label">Enemies</span>
+          <span class="stat-value" id="stat-enemies">0</span>
+        </div>
+        <div class="stat-pill stat-staging">
+          <span class="stat-label">Staging</span>
+          <span class="stat-value" id="stat-staging">0</span>
+        </div>
+        <div class="stat-pill stat-danger">
+          <span class="stat-label">Eliminated</span>
+          <span class="stat-value" id="stat-killed">0</span>
+        </div>
+        <div class="stat-pill stat-core">
+          <span class="stat-label">Reached Core</span>
+          <span class="stat-value" id="stat-reached">0</span>
+        </div>
+      </div>
+
+      <div class="preset-actions">
+        <button type="button" class="btn btn-secondary" id="btn-preset-outrange" title="Close Turret choke where enemies snipe from outside range">
+          Demo: Outrange
+        </button>
+        <button type="button" class="btn btn-secondary" id="btn-preset-killbox" title="Medium + Long turret killbox triggering staging and coordinated squad push">
+          Demo: Squad Killbox
+        </button>
+        <button type="button" class="btn btn-secondary" id="btn-preset-mixed" title="Multi-lane tactical arena">
+          Demo: Mixed Arena
+        </button>
+        <button type="button" class="btn btn-ghost" id="btn-clear-grid" title="Clear all walls, turrets, and voids">
+          Clear Map
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <section class="viewport-column">
+        <div class="canvas-stage">
+          <canvas id="grid-canvas" width="960" height="640" aria-label="2D Tactical Tower Defense Grid"></canvas>
+          <div class="path-warning hidden" id="path-warning" role="status">
+            Core completely sealed by Void (No Breach Path)
+          </div>
+        </div>
+
+        <footer class="inspector-bar">
+          <div class="inspector-cell">
+            <span class="inspector-tag">Tile</span>
+            <strong id="insp-coords">(—, —)</strong>
+            <span class="inspector-badge" id="insp-type">Hover grid to inspect</span>
+          </div>
+          <div class="inspector-metrics">
+            <span>Struct Cost: <strong id="insp-struct">—</strong></span>
+            <span>Destroy Time: <strong id="insp-ttd">—</strong></span>
+            <span>Turret Danger: <strong id="insp-turret">—</strong></span>
+            <span>Stall Mult: <strong id="insp-stall">—</strong></span>
+            <span class="metric-total">Enter Cost: <strong id="insp-total">—</strong></span>
+            <span class="metric-dist">Dist to Core: <strong id="insp-dist">—</strong></span>
+          </div>
+          <div class="controls-hint">
+            Left-drag: Paint &middot; Right-drag: Erase
+          </div>
+        </footer>
+      </section>
+
+      <aside class="sidebar" aria-label="Sandbox Controls">
+        <!-- 1. Grid & Placement Tools -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>1. Placement Tools &amp; Archetypes</h2>
+          </div>
+
+          <div class="tool-grid" role="radiogroup" aria-label="Placement Tool">
+            <button type="button" class="tool-btn active" data-tool="wall" aria-pressed="true">
+              <span class="swatch swatch-wall"></span>
+              <span>Wall</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="void" aria-pressed="false">
+              <span class="swatch swatch-void"></span>
+              <span>Void</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="turret-close" aria-pressed="false">
+              <span class="swatch swatch-close"></span>
+              <span>Close Turret</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="turret-medium" aria-pressed="false">
+              <span class="swatch swatch-medium"></span>
+              <span>Medium Turret</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="turret-long" aria-pressed="false">
+              <span class="swatch swatch-long"></span>
+              <span>Long Turret</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="erase" aria-pressed="false">
+              <span class="swatch swatch-erase"></span>
+              <span>Erase</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="spawn" aria-pressed="false">
+              <span class="swatch swatch-spawn"></span>
+              <span>Move Spawn</span>
+            </button>
+            <button type="button" class="tool-btn" data-tool="core" aria-pressed="false">
+              <span class="swatch swatch-core"></span>
+              <span>Move Core</span>
+            </button>
+          </div>
+
+          <div class="archetype-card">
+            <div><span class="dot dot-close"></span><strong>Close:</strong> R 2.5 &middot; 95 DPS &middot; 280 HP</div>
+            <div><span class="dot dot-medium"></span><strong>Medium:</strong> R 5.0 &middot; 45 DPS &middot; 350 HP</div>
+            <div><span class="dot dot-long"></span><strong>Long:</strong> R 9.0 &middot; 20 DPS &middot; 180 HP</div>
+          </div>
+
+          <div class="control-group">
+            <div class="control-row">
+              <label for="slider-wall-hp">Wall HP (New Walls)</label>
+              <output id="val-wall-hp" for="slider-wall-hp">500</output>
+            </div>
+            <input id="slider-wall-hp" type="range" min="100" max="2000" step="50" value="500">
+          </div>
+        </section>
+
+        <!-- 2. Pathfinding & Enemy Tactical Tuning -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>2. Cost-Field &amp; Enemy Tuning</h2>
+          </div>
+
+          <div class="control-group">
+            <div class="control-row">
+              <label for="slider-k-turret"><code>k_turret</code> (Turret Threat Weight)</label>
+              <output id="val-k-turret" for="slider-k-turret">0.80</output>
+            </div>
+            <input id="slider-k-turret" type="range" min="0" max="5" step="0.05" value="0.80">
+          </div>
+
+          <div class="control-group">
+            <div class="control-row">
+              <label for="slider-k-wall"><code>k_wall</code> (Wall Weight)</label>
+              <output id="val-k-wall" for="slider-k-wall">25</output>
+            </div>
+            <input id="slider-k-wall" type="range" min="1" max="200" step="1" value="25">
+          </div>
+
+          <div class="control-group">
+            <div class="control-row">
+              <label for="slider-enemy-hp"><code>enemy_hp</code> (Survivability)</label>
+              <output id="val-enemy-hp" for="slider-enemy-hp">350</output>
+            </div>
+            <input id="slider-enemy-hp" type="range" min="100" max="2000" step="25" value="350">
+          </div>
+
+          <div class="control-group">
+            <div class="control-row">
+              <label for="slider-enemy-dps"><code>enemy_dps</code> (Weapon DPS)</label>
+              <output id="val-enemy-dps" for="slider-enemy-dps">120</output>
+            </div>
+            <input id="slider-enemy-dps" type="range" min="20" max="600" step="10" value="120">
+          </div>
+
+          <div class="control-group">
+            <div class="control-row">
+              <label for="slider-enemy-range"><code>enemy_range</code> (Tiles &gt; 2.5 Close)</label>
+              <output id="val-enemy-range" for="slider-enemy-range">3.50</output>
+            </div>
+            <input id="slider-enemy-range" type="range" min="2.5" max="7.0" step="0.25" value="3.50">
+          </div>
+
+          <div class="control-group">
+            <div class="control-row">
+              <label for="slider-squad-size"><code>squad_rush_size</code> (Push Group)</label>
+              <output id="val-squad-size" for="slider-squad-size">3</output>
+            </div>
+            <input id="slider-squad-size" type="range" min="1" max="10" step="1" value="3">
+          </div>
+
+          <div class="control-group">
+            <div class="control-row">
+              <label for="slider-k-infra"><code>k_infra</code> (Infra vs Core Weight)</label>
+              <output id="val-k-infra" for="slider-k-infra">1.00</output>
+            </div>
+            <input id="slider-k-infra" type="range" min="0" max="2" step="0.05" value="1.00">
+          </div>
+        </section>
+
+        <!-- 3. Simulation Controls -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>3. Tactical Simulation</h2>
+          </div>
+          <div class="sim-buttons">
+            <button type="button" class="btn btn-primary" id="btn-spawn-enemy">
+              Spawn Enemy
+            </button>
+            <button type="button" class="btn btn-toggle" id="btn-wave-toggle" aria-pressed="false">
+              Wave: Off
+            </button>
+          </div>
+          <div class="sim-buttons">
+            <button type="button" class="btn btn-toggle btn-infra" id="btn-infra-toggle" aria-pressed="false" title="Prioritize disabling turrets and walls over rushing the Core (weighted by k_infra)">
+              Infra Disabling: Off
+            </button>
+            <button type="button" class="btn btn-secondary" id="btn-pause-toggle" aria-pressed="false">
+              Pause Sim
+            </button>
+          </div>
+          <div class="sim-buttons single-col">
+            <button type="button" class="btn btn-ghost" id="btn-clear-enemies">
+              Clear Enemies
+            </button>
+          </div>
+        </section>
+
+        <!-- 4. Debug Overlays -->
+        <section class="panel">
+          <div class="panel-header">
+            <h2>4. Visual Debug Overlays</h2>
+          </div>
+          <div class="overlay-list">
+            <label class="checkbox-row">
+              <input type="checkbox" id="chk-heatmap" checked>
+              <span>Cost Heatmap</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="chk-path" checked>
+              <span>Any-Angle Path Lines (Theta* LOS)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="chk-turret-ranges" checked>
+              <span>Turret Range Circles</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="chk-enemy-ranges" checked>
+              <span>Enemy Range Circles</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="chk-state-labels" checked>
+              <span>Enemy AI State Labels (RUSH / OUTRANGE / STAGING)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="chk-hp-bars" checked>
+              <span>HP Bars (Walls, Turrets, Enemies)</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="chk-flow">
+              <span>Flow Field Vectors</span>
+            </label>
+          </div>
+
+          <div class="heatmap-legend">
+            <span class="legend-label">Safe</span>
+            <div class="legend-bar"></div>
+            <span class="legend-label">Lethal</span>
+          </div>
+        </section>
+      </aside>
+    </main>
+  </div>
+
+  <script src="./script.js"></script>
+</body>
+</html>
